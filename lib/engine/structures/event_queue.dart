@@ -1,5 +1,5 @@
 /// The kinds of things that can happen in a hand.
-enum EventType { newHand, dealHole, dealBoard, undo }
+enum EventType { newHand, dealHole, burn, dealBoard, showdown, undo }
 
 /// One thing that happened, e.g. "Flop: Q♥ J♥ 2♣".
 class GameEvent {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'setup_screen.dart';
 import 'table_screen.dart';
 
 /// The welcome page.
@@ -27,8 +28,6 @@ class HomeScreen extends StatelessWidget {
                   Text('Real-Time Poker Predictor', style: text.titleMedium),
                   const SizedBox(height: 24),
                   Text(
-                    'Pick the cards you can see and watch your chance of '
-                    'winning update live as the flop, turn and river appear.\n\n'
                     'A probability and data structures project, using '
                     'Texas Hold\'em hands as the test case.',
                     textAlign: TextAlign.center,
@@ -36,8 +35,17 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 32),
                   FilledButton.icon(
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text('Start'),
+                    icon: const Icon(Icons.event_seat),
+                    label: const Text('Play at a table'),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const SetupScreen()),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.touch_app),
+                    label: const Text('Predictor mode (real-life cards)'),
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const TableScreen()),
