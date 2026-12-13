@@ -29,13 +29,15 @@ enum GamePhase {
 
 /// One full game of Texas Hold'em at a table of 2 to 9 players.
 /// The game itself acts as the DEALER: it shuffles and deals every card.
-/// No betting or money. This class is about the flow of cards.
+/// This class is about the flow of CARDS. Chips and betting live in
+/// BettingTable, which sits on top of this class.
 class TexasHoldemGame {
   static const int minPlayers = 2;
   static const int maxPlayers = 9;
 
   /// Fixed seating order, so the screen can draw seats in the same place
-  /// every hand (even while the dealer button moves around).
+  /// every hand (even while the dealer button moves around). A player who
+  /// leaves the table is removed from this list.
   final List<Player> _players = [];
 
   /// DSA: CIRCULAR LINKED LIST. Same players, but arranged as a circle so
@@ -54,6 +56,13 @@ class TexasHoldemGame {
   final HistoryList _history = HistoryList();
 
   final WinnerFinder _winnerFinder = WinnerFinder();
+
+  /// DSA: HASH SET. Who has folded this hand. "Has this player folded?"
+  /// is an O(1) lookup.
+  final Set<Player> _folded = {};
+
+  /// Set when everybody else folds: this player wins without a showdown.
+  Player? _uncontested;
 
   GamePhase _phase = GamePhase.waiting;
   ShowdownResult? _showdown;
@@ -85,13 +94,32 @@ class TexasHoldemGame {
   int get deckRemaining => _deck.remaining;
   List<GameEvent> get history => _history.toList();
 
-  /// Null until the hand reaches the showdown.
+  /// Null until the hand reaches a showdown (also null when everybody
+  /// else folded, because nobody has to show their cards).
   ShowdownResult? get showdown => _showdown;
-  List<Player> get winners => _showdown?.winners ?? const [];
+
+  /// The winner(s) of the hand: from the showdown, or the one player left
+  /// after everybody else folded.
+  List<Player> get winners =>
+      _showdown?.winners ??
+      (_uncontested == null ? const <Player>[] : [_uncontested!]);
 
   bool get canStartHand =>
       _phase == GamePhase.waiting || _phase == GamePhase.showdown;
   bool get canAdvance => !canStartHand;
+
+  // ----- who is still in the hand -----
+
+  bool isFolded(Player player) => _folded.contains(player);
+
+  /// Everyone who has not folded, in seat order.
+  List<Player> get playersInHand =>
+      [for (final p in _players) if (!_folded.contains(p)) p];
+
+  /// Seats in the order they act: the seat AFTER the dealer first, the
+  /// dealer last. At the start of a hand this is also the dealing order.
+  /// DSA: CIRCULAR LIST. One lap from the dealer button.
+  List<Player> get turnOrder => _dealOrder();
 
   // ----- what the game can do -----
 
@@ -99,6 +127,9 @@ class TexasHoldemGame {
   void startHand() {
     if (!canStartHand) {
       throw StateError('A hand is already in progress');
+    }
+    if (_players.length < minPlayers) {
+      throw StateError('Need at least $minPlayers players to start a hand');
     }
 
     // DSA: CIRCULAR LIST. From the second hand on, the dealer button moves
@@ -112,6 +143,8 @@ class TexasHoldemGame {
 
     _board.clear();
     _burned.clear();
+    _folded.clear();
+    _uncontested = null;
     _showdown = null;
     for (final player in _players) {
       player.holeCards.clear();
@@ -159,6 +192,44 @@ class TexasHoldemGame {
     return _phase;
   }
 
+  /// A player folds: they are out of this hand (their cards stay dealt,
+  /// but they can no longer win).
+  void fold(Player player) {
+    if (canStartHand) throw StateError('No hand in progress');
+    if (!_players.contains(player)) {
+      throw ArgumentError('${player.name} is not at the table');
+    }
+    _folded.add(player);
+  }
+
+  /// Everybody else folded: close the hand right now. No more cards are
+  /// dealt and there is no showdown.
+  void closeHandEarly(Player winner) {
+    if (canStartHand) throw StateError('No hand in progress');
+    if (!_players.contains(winner)) {
+      throw ArgumentError('${winner.name} is not at the table');
+    }
+    _uncontested = winner;
+    _showdown = null;
+    _phase = GamePhase.showdown; // the hand is over; a new one may start
+  }
+
+  /// A player leaves the table. Only allowed BETWEEN hands.
+  /// DSA: CIRCULAR LIST DELETE. PlayerCircle.remove unlinks the seat and
+  /// passes the dealer button on if the leaver was holding it.
+  void removePlayer(Player player) {
+    if (!canStartHand) {
+      throw StateError('Players can only leave between hands');
+    }
+    if (!_players.remove(player)) {
+      throw ArgumentError('${player.name} is not at the table');
+    }
+    _seats.remove(player);
+  }
+
+  /// Let other layers (betting) write lines into the same hand history.
+  void log(EventType type, String text) => _record(type, text);
+
   // ----- inside -----
 
   /// Players in the order they receive cards: the seat AFTER the dealer
@@ -186,12 +257,11 @@ class TexasHoldemGame {
     _record(EventType.dealBoard, '$streetName: ${dealt.join(' ')}');
   }
 
-  /// DSA: MAX-HEAP. WinnerFinder inserts every player into a heap ranked
-  /// by hand strength, extracts the best, and keeps extracting anyone
-  /// with an equal hand (a split pot). Now it has a real job: every
-  /// hand ends here.
+  /// DSA: MAX-HEAP. WinnerFinder inserts every player STILL IN THE HAND
+  /// into a heap ranked by hand strength, extracts the best, and keeps
+  /// extracting anyone with an equal hand (a split pot).
   void _runShowdown() {
-    final result = _winnerFinder.findWinners(_players, _board);
+    final result = _winnerFinder.findWinners(playersInHand, _board);
     _showdown = result;
 
     final names = result.winners.map((p) => p.name).join(', ');

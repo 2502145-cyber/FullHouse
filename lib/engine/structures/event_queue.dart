@@ -1,7 +1,8 @@
 /// The kinds of things that can happen in a hand.
-enum EventType { newHand, dealHole, burn, dealBoard, showdown, undo }
-
-/// One thing that happened, e.g. "Flop: Q♥ J♥ 2♣".
+enum EventType {
+  newHand, dealHole, burn, dealBoard, showdown, undo,
+  blind, action, payout, bust, // Wave 12: the betting log lines
+}/// One thing that happened, e.g. "Flop: Q♥ J♥ 2♣".
 class GameEvent {
   final EventType type;
   final String description;

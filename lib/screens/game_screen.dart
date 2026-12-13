@@ -1,12 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../engine/odds_calculator.dart';
 import '../engine/texas_holdem_game.dart';
 import '../state/table_controller.dart';
+import '../widgets/leaderboard.dart';
+import '../widgets/player_panel.dart';
 import '../widgets/poker_table.dart';
 
 /// The table: seated players, the board, and one button that moves the
-/// game along at the real pace (deal, flop, turn, river, showdown).
+/// game along at the real pace. A switch flips between two perspectives.
 class GameScreen extends StatefulWidget {
   final int playerCount;
   const GameScreen({super.key, required this.playerCount});
@@ -47,11 +49,24 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  String? _resultText(TexasHoldemGame game) {
+  String? _resultText(TableController t) {
+    final game = t.game;
     if (game.phase != GamePhase.showdown) return null;
-    final names = game.winners.map((p) => p.name).join(' & ');
     final hand = game.showdown!.hand.rank.label;
-    return game.winners.length == 1
+    final winners = game.winners;
+
+    if (t.view == TableView.player) {
+      if (winners.length == 1) {
+        return t.isHero(winners.first)
+            ? 'You win with $hand'
+            : '${winners.first.name} wins with $hand';
+      }
+      final names = winners.map((p) => t.isHero(p) ? 'You' : p.name).join(' & ');
+      return 'Split pot: $names ($hand)';
+    }
+
+    final names = winners.map((p) => p.name).join(' & ');
+    return winners.length == 1
         ? '$names wins with $hand'
         : 'Split pot: $names ($hand)';
   }
@@ -80,7 +95,8 @@ class _GameScreenState extends State<GameScreen> {
               builder: (context, _) {
                 final game = _table.game;
                 final odds = _table.odds;
-                final result = _resultText(game);
+                final playerView = _table.view == TableView.player;
+                final result = _resultText(_table);
 
                 final oddsLine = odds == null
                     ? (_table.isCalculating
@@ -94,6 +110,34 @@ class _GameScreenState extends State<GameScreen> {
                   padding: const EdgeInsets.all(12),
                   child: Column(
                     children: [
+                      // ---- the perspective switch ----
+                      SegmentedButton<TableView>(
+                        segments: [
+                          for (final v in TableView.values)
+                            ButtonSegment<TableView>(
+                              value: v,
+                              label: Text(v.label),
+                              icon: Icon(v == TableView.dealer
+                                  ? Icons.visibility
+                                  : Icons.person),
+                            ),
+                        ],
+                        selected: {_table.view},
+                        onSelectionChanged: (s) => _table.setView(s.first),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        playerView
+                            ? 'You are Player 1, the bottom seat. Opponents '
+                                'stay hidden until the showdown.'
+                            : 'Every hand is face-up. Win chances are '
+                                'calculated for all players.',
+                        textAlign: TextAlign.center,
+                        style: text.bodySmall,
+                      ),
+                      const SizedBox(height: 8),
+
+                      // ---- the table ----
                       PokerTable(
                         players: game.players,
                         dealer: game.dealer,
@@ -101,9 +145,11 @@ class _GameScreenState extends State<GameScreen> {
                         handNumber: _table.handNumber,
                         phaseLabel: game.phase.label,
                         winners: game.winners,
-                        equityOf: _table.equityOf,
+                        equityOf: _table.seatEquity,
+                        showCards: _table.showCards,
                       ),
                       const SizedBox(height: 12),
+
                       if (result != null)
                         Text(
                           result,
@@ -113,12 +159,17 @@ class _GameScreenState extends State<GameScreen> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                      const SizedBox(height: 4),
-                      Opacity(
-                        opacity: _table.isCalculating ? 0.5 : 1.0,
-                        child: Text(oddsLine, style: text.bodySmall),
-                      ),
-                      const SizedBox(height: 16),
+                      if (!playerView) ...[
+                        const SizedBox(height: 4),
+                        Opacity(
+                          opacity: _table.isCalculating ? 0.5 : 1.0,
+                          child: Text(oddsLine, style: text.bodySmall),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+
+                      // ---- the one button, above the panels so it
+                      // never scrolls out of reach on a phone ----
                       FilledButton.icon(
                         icon: Icon(game.canStartHand
                             ? Icons.style
@@ -126,6 +177,27 @@ class _GameScreenState extends State<GameScreen> {
                         label: Text(_table.actionLabel),
                         onPressed: _table.primaryAction,
                       ),
+                      const SizedBox(height: 16),
+
+                      // ---- the view-specific panel ----
+                      if (playerView)
+                        PlayerPanel(
+                          outcome: _table.heroOutcome,
+                          calculating: _table.isCalculating,
+                          hint: game.phase == GamePhase.showdown
+                              ? 'Showdown: every hand is revealed'
+                              : 'Press Deal to start',
+                          handName: _table.heroHand?.rank.label,
+                          opponents: _table.opponentCount,
+                        )
+                      else
+                        Leaderboard(
+                          title: _table.leaderboardTitle,
+                          rows: _table.leaderboard,
+                          emptyHint: _table.isCalculating
+                              ? 'Calculating...'
+                              : 'Press Deal to see the ranking',
+                        ),
                     ],
                   ),
                 );

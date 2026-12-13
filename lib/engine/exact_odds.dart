@@ -115,7 +115,7 @@ class ExactOdds {
     if (hero.length != 2) {
       throw ArgumentError('Hero needs exactly 2 hole cards');
     }
-    if (board.length != 0 && board.length < 3 || board.length > 5) {
+    if (board.isNotEmpty && board.length < 3 || board.length > 5) {
       throw ArgumentError('Board must have 0, 3, 4 or 5 cards');
     }
 
