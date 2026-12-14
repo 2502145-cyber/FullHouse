@@ -9,6 +9,8 @@ import 'dealt_card.dart';
 
 /// The oval table with players seated around it.
 /// Pure display: it knows how to DRAW a table, nothing about poker rules.
+///
+/// Everything from [pot] down is OPTIONAL, so the old screens work as before.
 class PokerTable extends StatelessWidget {
   final List<Player> players;
   final Player dealer;
@@ -21,8 +23,17 @@ class PokerTable extends StatelessWidget {
   final double? Function(Player) equityOf;
 
   /// Whether to show a player's cards face-up. The dealer/audience view
-  /// shows everyone; the player view will only show YOUR seat.
+  /// shows everyone; the player view only shows YOUR seat.
   final bool Function(Player) showCards;
+
+  // ----- chips and betting (all optional) -----
+  final int? pot; // shown in the middle when above 0
+  final Player? actor; // whose turn it is (highlighted)
+  final int? Function(Player)? chipsOf; // each seat's stack
+  final int Function(Player)? streetBetOf; // chips bet this round
+  final bool Function(Player)? isFolded; // folded seats are dimmed
+  final String Function(Player)? nameOf; // e.g. "You" instead of "Player 1"
+  final String? Function(Player)? statusOf; // e.g. "Raise to 60"
 
   const PokerTable({
     super.key,
@@ -34,6 +45,13 @@ class PokerTable extends StatelessWidget {
     required this.equityOf,
     this.winners = const [],
     this.showCards = _showAll,
+    this.pot,
+    this.actor,
+    this.chipsOf,
+    this.streetBetOf,
+    this.isFolded,
+    this.nameOf,
+    this.statusOf,
   });
 
   static bool _showAll(Player _) => true;
@@ -46,7 +64,8 @@ class PokerTable extends StatelessWidget {
         final narrow = w < 600;
         final h = narrow ? w * 1.25 : w * 0.62; // taller on phones
         final seatW = (w * (narrow ? 0.27 : 0.14)).clamp(78.0, 118.0).toDouble();
-        final seatH = seatW;
+        // Seats are a little taller when they also show chips.
+        final seatH = chipsOf == null ? seatW : seatW * 1.2;
         final n = players.length;
 
         // Seats sit on an ellipse. rx / ry are its half-width / half-height.
@@ -71,13 +90,14 @@ class PokerTable extends StatelessWidget {
                 child: const _Felt(),
               ),
 
-              // Phase name and the 5 shared board cards in the middle.
+              // Phase name, the pot and the 5 shared board cards.
               Center(
                 child: _Board(
                   board: board,
                   handNumber: handNumber,
                   phaseLabel: phaseLabel,
                   cardWidth: boardCardW,
+                  pot: pot,
                 ),
               ),
 
@@ -134,14 +154,20 @@ class PokerTable extends StatelessWidget {
       height: seatH,
       child: _Seat(
         player: player,
+        name: nameOf?.call(player) ?? player.name,
         handNumber: handNumber,
         dealPosition: dealPosition,
         seatCount: n,
         isDealer: identical(player, dealer),
         isWinner: winners.contains(player),
+        isActor: actor != null && identical(actor, player),
+        folded: isFolded?.call(player) ?? false,
         faceUp: showCards(player),
         equityText:
             equity == null ? null : '${(equity * 100).toStringAsFixed(1)}%',
+        chips: chipsOf?.call(player),
+        streetBet: streetBetOf?.call(player) ?? 0,
+        status: statusOf?.call(player),
         cardWidth: seatW * 0.32,
       ),
     );
@@ -173,22 +199,25 @@ class _Felt extends StatelessWidget {
   }
 }
 
-/// The phase label and the 5 board slots.
+/// The phase label, the pot and the 5 board slots.
 class _Board extends StatelessWidget {
   final List<PlayingCard> board;
   final int handNumber;
   final String phaseLabel;
   final double cardWidth;
+  final int? pot;
 
   const _Board({
     required this.board,
     required this.handNumber,
     required this.phaseLabel,
     required this.cardWidth,
+    required this.pot,
   });
 
   @override
   Widget build(BuildContext context) {
+    final p = pot;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -199,6 +228,14 @@ class _Board extends StatelessWidget {
               .titleMedium
               ?.copyWith(fontWeight: FontWeight.bold, color: Colors.white),
         ),
+        if (p != null && p > 0)
+          Text(
+            'Pot $p',
+            style: const TextStyle(
+              color: Colors.amber,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
         const SizedBox(height: 8),
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -224,27 +261,39 @@ class _Board extends StatelessWidget {
   }
 }
 
-/// One player's seat: name, dealer chip, 2 cards, win chance.
+/// One player's seat: name, dealer chip, 2 cards, win chance, chips.
 class _Seat extends StatelessWidget {
   final Player player;
+  final String name;
   final int handNumber;
   final int dealPosition;
   final int seatCount;
   final bool isDealer;
   final bool isWinner;
+  final bool isActor;
+  final bool folded;
   final bool faceUp;
   final String? equityText;
+  final int? chips;
+  final int streetBet;
+  final String? status;
   final double cardWidth;
 
   const _Seat({
     required this.player,
+    required this.name,
     required this.handNumber,
     required this.dealPosition,
     required this.seatCount,
     required this.isDealer,
     required this.isWinner,
+    required this.isActor,
+    required this.folded,
     required this.faceUp,
     required this.equityText,
+    required this.chips,
+    required this.streetBet,
+    required this.status,
     required this.cardWidth,
   });
 
@@ -266,80 +315,108 @@ class _Seat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: Colors.black.withAlpha(150),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isWinner ? Colors.amber : Colors.white24,
-          width: isWinner ? 3 : 1,
+    final highlight = isWinner || isActor;
+    final borderColor = isWinner
+        ? Colors.amber
+        : (isActor ? Colors.lightBlueAccent : Colors.white24);
+
+    return Opacity(
+      opacity: folded ? 0.45 : 1.0,
+      child: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: Colors.black.withAlpha(150),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: borderColor, width: highlight ? 3 : 1),
+          boxShadow: isWinner
+              ? [
+                  BoxShadow(
+                    color: Colors.amber.withAlpha(120),
+                    blurRadius: 14,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : null,
         ),
-        boxShadow: isWinner
-            ? [
-                BoxShadow(
-                  color: Colors.amber.withAlpha(120),
-                  blurRadius: 14,
-                  spreadRadius: 1,
-                ),
-              ]
-            : null,
-      ),
-      // FittedBox shrinks the content if a seat is ever too small, so
-      // nothing can overflow on tiny screens.
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  isWinner ? '🏆 ${player.name}' : player.name,
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.bold),
-                ),
-                if (isDealer)
-                  Container(
-                    margin: const EdgeInsets.only(left: 4),
-                    padding: const EdgeInsets.all(4),
-                    decoration: const BoxDecoration(
-                      color: Colors.amber,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Text(
-                      'D',
-                      style: TextStyle(
-                        color: Colors.black,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
+        // FittedBox shrinks the content if a seat is ever too small, so
+        // nothing can overflow on tiny screens.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    isWinner ? '🏆 $name' : name,
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  if (isDealer)
+                    Container(
+                      margin: const EdgeInsets.only(left: 4),
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(
+                        color: Colors.amber,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Text(
+                        'D',
+                        style: TextStyle(
+                          color: Colors.black,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (int c = 0; c < 2; c++)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: _card(c),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              equityText ?? ' ',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: Colors.green.shade300,
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int c = 0; c < 2; c++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: _card(c),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                equityText ?? ' ',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green.shade300,
+                ),
+              ),
+              if (chips != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.circle, size: 9, color: Colors.amber),
+                    const SizedBox(width: 4),
+                    Text(
+                      '$chips',
+                      style: const TextStyle(
+                          fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+              if (streetBet > 0)
+                Text(
+                  'bet $streetBet',
+                  style: TextStyle(fontSize: 10, color: Colors.amber.shade300),
+                ),
+              if (status != null)
+                Text(
+                  status!,
+                  style: const TextStyle(fontSize: 10, color: Colors.white70),
+                ),
+            ],
+          ),
         ),
       ),
     );

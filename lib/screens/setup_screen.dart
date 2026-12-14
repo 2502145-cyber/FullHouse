@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'betting_screen.dart';
 import 'game_screen.dart';
 
 /// Choose how many players sit at the table.
+/// [playForChips] picks which game opens: you against bots, with chips,
+/// or the dealer table that just shows everyone's odds.
 class SetupScreen extends StatefulWidget {
-  const SetupScreen({super.key});
+  final bool playForChips;
+  const SetupScreen({super.key, this.playForChips = false});
 
   @override
   State<SetupScreen> createState() => _SetupScreenState();
@@ -49,9 +53,15 @@ class _SetupScreenState extends State<SetupScreen> {
                   ),
                   const SizedBox(height: 20),
                   Text(
-                    'Players are seated in order around the table. The app '
-                    'is the dealer: it shuffles and deals every card, one at '
-                    'a time, just like a real game.',
+                    widget.playForChips
+                        ? 'You are Player 1 and the rest are computer '
+                            'players. Everyone starts with 1,000 play chips '
+                            '(no real money). Fold, check, call or raise, '
+                            'and play until one player has all the chips.'
+                        : 'Players are seated in order around the table. '
+                            'The app is the dealer: it shuffles and deals '
+                            'every card, one at a time, just like a real '
+                            'game.',
                     textAlign: TextAlign.center,
                     style: text.bodyMedium,
                   ),
@@ -62,7 +72,9 @@ class _SetupScreenState extends State<SetupScreen> {
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => GameScreen(playerCount: _count),
+                        builder: (_) => widget.playForChips
+                            ? BettingScreen(playerCount: _count)
+                            : GameScreen(playerCount: _count),
                       ),
                     ),
                   ),

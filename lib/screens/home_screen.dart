@@ -35,8 +35,19 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 32),
                   FilledButton.icon(
+                    icon: const Icon(Icons.casino),
+                    label: const Text('Play against bots (play chips)'),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const SetupScreen(playForChips: true),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
                     icon: const Icon(Icons.event_seat),
-                    label: const Text('Play at a table'),
+                    label: const Text('Dealer table (watch the odds)'),
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const SetupScreen()),
